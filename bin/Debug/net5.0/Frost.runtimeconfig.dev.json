@@ -1,0 +1,8 @@
+{
+  "runtimeOptions": {
+    "additionalProbingPaths": [
+      "C:\\Users\\Merlin\\.dotnet\\store\\|arch|\\|tfm|",
+      "C:\\Users\\Merlin\\.nuget\\packages"
+    ]
+  }
+}
