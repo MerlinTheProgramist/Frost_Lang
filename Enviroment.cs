@@ -3,7 +3,7 @@ namespace Frost
 {
     public class Environment
     {
-        Environment? enclosing;
+        public Environment? enclosing;
         private Dictionary<String, Object?> values = new Dictionary<String, Object?>();
 
         public Environment(Environment? enclosing = null)
@@ -25,13 +25,29 @@ namespace Frost
 
             throw new RuntimeError(name, $"Undefined variable name '{name.lexeme}'!");
         }
+        
+        public Object? getAt(int distance,String name)
+        {
+            return ancestor(distance).values[name];
+        }
+
+        private Environment ancestor(int distance)
+        {
+            Environment environment = this;
+            for(int i=0;i<distance;i++)
+            {
+                if(environment.enclosing is not null)
+                environment = environment.enclosing;
+            }
+            return environment;
+        }
 
         public void define(String name, Object? value)
         {
             values.Add(name,value);
         }
 
-        public void assign(Token name, Object value)
+        public void assign(Token name, Object? value)
         {
             if(values.ContainsKey(name.lexeme))
             {
@@ -45,6 +61,11 @@ namespace Frost
             }
 
             throw new RuntimeError(name, $"Undefined variable name '{name.lexeme}'!");
+        }
+
+        public void assignAt(int distance, Token name, Object? value)
+        {
+            ancestor(distance).values.Add(name.lexeme, value);
         }
         /*
         public void add_to(Token name, Object value)

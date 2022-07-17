@@ -113,9 +113,15 @@ namespace Frost{
                 // Longer Lexemes
                 case '/':
                     if (match('/')) {
-                        // A comment goes until the end of the line.
+                        // A commentg oes until the end of the line.
                         while (peek() != '\n' && !isAtEnd()) advance();
-                    } else {
+                    } 
+                    else if(match('*'))
+                    {
+                        while(!(match('*') && match('/')  && !isAtEnd())) advance();
+                    }
+                    else
+                    {
                         addToken(TokenType.SLASH);
                     }
                     break;
@@ -141,7 +147,7 @@ namespace Frost{
                     } else if (isAlpha(c)) {
                         identifierType();
                     } else {
-                        ErrorHandeling.Error(line,$"Unexpected character '{c}'");
+                        ErrorHandeling.error(line,$"Unexpected character '{c}'");
                     }
                     break;
             }
@@ -185,7 +191,7 @@ namespace Frost{
             }
 
             if (isAtEnd()) {
-                ErrorHandeling.Error(line, "Unterminated string.");
+                ErrorHandeling.error(line, "Unterminated string.");
                 return;
             }
 

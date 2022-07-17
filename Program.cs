@@ -9,15 +9,11 @@ namespace Frost
     {
         public static bool hadError = false,
                            hadRuntimeError = false;
-        public static void Error(int line, String message)
+        public static void error(int line, String message)
         {
             report(line, "", message);
         }
-        public static void report(int line, String where, String message)
-        {
-            Console.WriteLine($"[line{line+1}] Error {where} : {message}");
-            hadError = true;
-        }
+        
         public static void error(Token token, String message)
         {
             if (token.type == TokenType.EOF)
@@ -29,9 +25,23 @@ namespace Frost
                 report(token.line, " at '" + token.lexeme + "'", message);
             }
         }
+
+        public static void warning(Token token, String message)
+        {
+            Console.ForegroundColor = ConsoleColor.Yellow;
+            Console.WriteLine($"\n[Line{token.line+1}] Waring : {message}");
+        }
+
+        private static void report(int line, String where, String message)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine($"\n[line{line+1}] Error {where} : {message}");
+            hadError = true;
+        }
         public static void runtimeError(RuntimeError error) 
         {
-            Console.WriteLine(error.Message + $"\n[line {error.token.line+1}]");
+            if(error.token is not null)
+                Console.WriteLine(error.Message + $"\n[line {error.token.line+1}]");
             hadRuntimeError = true;
         }
     }
@@ -67,8 +77,8 @@ namespace Frost
             Console.WriteLine(new AstPrinter().print(expression));
         }
         */
-
-
+        
+        private static Interpreter interpreter = new Interpreter();
         private static void runFile(String path)
         {
             string text = System.IO.File.ReadAllText(path);
@@ -81,11 +91,27 @@ namespace Frost
         {
             while (true)
             {
-                Console.Write(">");
-                String line = Console.ReadLine() ?? "";
-                if (line == null || line == "exit") break;
-                run(line);
                 ErrorHandeling.hadError = false;
+                Console.Write("> ");
+
+                Scanner scanner = new Scanner(Console.ReadLine()??"");
+                List<Token> tokens = scanner.ScanTokens();
+
+                Parser parser = new Parser(tokens);
+                Object? syntax = parser.ParseRepl();
+
+                if(ErrorHandeling.hadError) continue;
+
+                if(syntax is List<Stmt>)
+                {
+                    interpreter.interpret((List<Stmt>)syntax);
+                }
+                else if(syntax is Expr)
+                {
+                    String? result = interpreter.interpret((Expr)syntax);
+                    if(result is not null)
+                        Console.WriteLine("= " + result);
+                }
             }
         }
 
@@ -97,28 +123,19 @@ namespace Frost
             List<Token> tokens = scanner.ScanTokens();
 
             Parser parser = new Parser(tokens);
+            List<Stmt> statements = parser.parse();
 
             if(ErrorHandeling.hadError) return;
-            
-            
 
-            
-
-            
-
-            
-            /* Single statement
-            Expr expression = parser.parse();
-
-            if (ErrorHandeling.hadError) return;
-
-            interpreter.interpret(expression);
-            */
-
-            //Console.WriteLine(new AstPrinter().print(expression));
+            Resolver resolver = new Resolver(interpreter);
+            resolver.resolve(statements);
 
 
-            
+            interpreter.interpret(statements);            
+        }
+
+        private static void printTokens(List<Token> tokens)
+        {
             foreach (Token token in tokens)
             {
                 if(token.type == TokenType.ENDLINE)
@@ -127,12 +144,6 @@ namespace Frost
                     Console.Write(token.type+ " ");
             }
             Console.WriteLine();
-
-            List<Stmt> statements = parser.parse();
-
-            Interpreter interpreter = new Interpreter();
-            interpreter.interpret(statements);
-            
         }
     }
 

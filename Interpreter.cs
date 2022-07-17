@@ -3,22 +3,40 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Reflection;
 
 namespace Frost
 {
-    public class Interpreter:Visitor<Object>, Stmt.Visitor<Void>
+    public class Interpreter:Expr.Visitor<Object>, Stmt.Visitor<Void>
     {
         static public Environment globals = new Environment();
         private Environment environment = globals;
+        private Dictionary<Expr, int> locals = new Dictionary<Expr, int>();
 
 
 
         public Interpreter()
         {
-            globals.define("clock", new Primitives.clock());
-            globals.define("input", new Primitives.input());
 
+            // Find and add all Primitives objects from that Namespace
+            List<Type> primitives = Assembly
+            .GetExecutingAssembly()
+            .GetTypes()
+            .Where(t=>String.Equals(t.Namespace, "Frost.Primitives", StringComparison.Ordinal)).ToList();
 
+            foreach(var p in primitives)
+            {
+                try{
+                    //Console.WriteLine("Type name:"+p.Name);
+                    ConstructorInfo? ctor = p.GetConstructor(Type.EmptyTypes);
+                    if(ctor is not null)
+                        globals.define(
+                            p.Name,
+                            ctor.Invoke(Type.EmptyTypes)
+                        );
+                }
+                catch{}
+            }
         }
 
         public void interpret(List<Stmt> statements) 
@@ -36,14 +54,27 @@ namespace Frost
             }
         }
 
+        public String? interpret(Expr expr)
+        {
+            try
+            {
+                Object? value = evaluate(expr);
+                return stringify(value);
+            }catch(RuntimeError error)
+            {
+                ErrorHandeling.runtimeError(error);
+                return null;
+            }
+        }
+
         private void execute(Stmt stmt)
         {
             stmt.accept(this);
         }
 
-        private string stringify(Object obj) 
+        private string stringify(Object? obj) 
         {
-            return obj.ToString() ?? "nil";   
+            return (obj is not null)?obj.ToString()??"nil":"nil";   
         }
 
         public Object visitLiteral(Expr.Literal expr) 
@@ -55,26 +86,29 @@ namespace Frost
         {
             return evaluate(expr.expression);
         }
-        private object evaluate(Expr expression)
+        private object? evaluate(Expr expression)
         {
             return expression.accept(this);
         }
 
         public Object visitUnary(Expr.Unary expr) 
         {
-            Object right = evaluate(expr.right);
+            Object? right = evaluate(expr.right);
 
+            
             switch (expr.operat.type) 
             {
                 case (TokenType.BANG):
                     return !isTruthly(right);
 
                 case (TokenType.MINUS):
+                    if(right is not null)
                     return -(double)right;
+                    return 0;
             }
             throw new RuntimeError(expr.operat, "Some Unary error occured, but I sweer, I have no idea what you messed up. Sorry :("); 
         }
-        private bool isTruthly(Object obj) 
+        private bool isTruthly(Object? obj) 
         {
             if (obj == null || (obj is double && (double)obj == 0)) return false;
             if (obj is string && (string)(obj)=="") return false;
@@ -85,8 +119,9 @@ namespace Frost
 
         public Object visitBinary(Expr.Binary expr) 
         {
-            Object left = evaluate(expr.left),
+            Object? left = evaluate(expr.left),
                    right = evaluate(expr.right);
+            
 
             switch (expr.operat.type) 
             {
@@ -126,7 +161,7 @@ namespace Frost
             throw new RuntimeError(expr.operat, "Some message here Idk what happend to your code, but we counldn't help you. Sorry ):");
         }
 
-        private void checkNumberOperands(Token operat, object left, object right)
+        private void checkNumberOperands(Token operat, object? left, object? right)
         {
             if (left is double && right is double) return;
             throw new RuntimeError(operat, "Operands must be numbers!");
@@ -189,14 +224,38 @@ namespace Frost
             return default(Void);
         }
 
-        public Object visitVariable(Expr.Variable expr)
+        public Object? visitVariable(Expr.Variable expr)
         {
-            return environment.get(expr.name);
+            return LookupVariable(expr.name, expr);
         }
 
-        public Object visitAssign(Expr.Assign expr)
+        private Object? LookupVariable(Token name, Expr expr)
         {
-            Object value = evaluate(expr.value);
+            if(locals.ContainsKey(expr))
+            {
+                int distance = locals[expr];
+                return environment.getAt(distance, name.lexeme);
+            }
+            else
+            {
+                return globals.get(name);
+            }
+            
+        }
+
+        public Object? visitAssign(Expr.Assign expr)
+        {
+            Object? value = evaluate(expr.value);
+
+            if(locals.ContainsKey(expr))
+            {
+                int distance = locals[expr];
+                environment.assignAt(distance, expr.name, value);
+            }
+            else
+            {
+                globals.assign(expr.name, value);
+            }
             /*if(expr.plus_eq)
                 environment.add_to(expr.name, value);
             else*/
@@ -250,16 +309,21 @@ namespace Frost
         
         public Void visitFunctionStmt(Stmt.Function stmt)
         {
-            FrostFunction function = new FrostFunction(stmt, environment);
-            environment.define(stmt.name.lexeme, function);
+            String name = stmt.name.lexeme;
+            environment.define(stmt.name.lexeme, new FrostFunction(name,stmt.function,environment));
             return default(Void);
+        }
+        
+        public Object visitFunction(Expr.Function expr)
+        {
+            return new FrostFunction(null, expr, environment);
         }
 
         public Object? visitCall(Expr.Call expr)
         {
-            Object callee = evaluate(expr.callee);
+            Object? callee = evaluate(expr.callee);
 
-            List<Object> arguments = new List<Object>();
+            List<Object?> arguments = new List<Object?>();
             foreach(Expr argument in expr.arguments)
             {
                 arguments.Add(evaluate(argument));
@@ -282,6 +346,50 @@ namespace Frost
             if(stmt.value is not null) value = evaluate(stmt.value);
             throw new Return(value); 
         }
+        
+        public Void visitClassStmt(Stmt.Class stmt)
+        {
+            environment.define(stmt.name.lexeme, null);
+            
+
+            Dictionary<String, FrostFunction> methods = new Dictionary<string, FrostFunction>();
+            foreach(Stmt.Function method in stmt.methods)
+            {
+                FrostFunction function = new FrostFunction(method.name.lexeme, method.function, environment);
+                methods.Add(method.name.lexeme, function);
+            }
+
+            FrostClass klass = new FrostClass(stmt.name.lexeme, methods);
+            environment.assign(stmt.name, klass);
+
+            return default(Void);
+        }
+        
+        public Object? visitGet(Expr.Get expr)
+        {
+            Object? obj = evaluate(expr.obj);
+            if(obj is FrostInstance)
+                return ((FrostInstance)obj).get(expr.name);
+            
+            throw new RuntimeError(expr.name, 
+            "Only instances have properties");
+        }
+        public Object? visitSet(Expr.Set expr)
+        {
+            Object? obj = evaluate(expr.obj);
+
+            if(obj is not FrostInstance)
+                throw new RuntimeError(expr.name, "Only instances have fields");
+            
+            Object? value = evaluate(expr.value);
+            ((FrostInstance)obj).set(expr.name, value);
+            return value;
+        }
+        
+        public Object? visitThis(Expr.This expr)
+        {
+            return LookupVariable(expr.keyword,expr);
+        }
 
         public void executeBlock(List<Stmt> statements, Environment environment)
         {
@@ -298,6 +406,16 @@ namespace Frost
             }
         }
 
+
+        /// <summary>
+        /// Method <c>resolve</c> 
+        /// 
+        /// </summary>
+        /// <param name="depth">number of enviroments between the current one and the enclosing one, <br></br> where the interpreter can find the variables value</param>
+        public void resolve(Expr expr, int depth)
+        {
+            locals.Add(expr,depth);
+        }
     }
 
     //[StructLayout(LayoutKind.Sequential, Size = 0)]

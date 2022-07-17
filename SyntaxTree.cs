@@ -127,17 +127,33 @@ namespace Frost{
             }
             public override R accept <R>(Visitor<R> visitor)
             {
-                return visitor.visitCall(this) ?? default(R);
+                return visitor.visitCall(this);
             }
         }
 
-        /*
+
+        public class Function : Expr
+        {
+            public List<Token> parameters;
+            public List<Stmt> body;
+
+            public Function(List<Token> parameters, List<Stmt> body)
+            {
+                this.parameters = parameters;
+                this.body = body;
+            }
+            public override R accept <R>(Visitor<R> visitor)
+            {
+                return visitor.visitFunction(this);
+            }
+        }
+        
         public class Get : Expr
         {
-            Expr obj;
-            Token name;
+            public Expr obj;
+            public Token name;
 
-            Get(Expr obj,Token name)
+            public Get(Expr obj,Token name)
             {   
                 this.obj = obj;
                 this.name = name;
@@ -147,23 +163,40 @@ namespace Frost{
                 return visitor.visitGet(this);
             }
         }
-
+        
         public class Set : Expr
         {
-            Token keyword,
-                  method;
+            public Expr obj;
+            public Token name;
+            public Expr value;
 
-            Set(Token keyword, Token method)
-            {   
-                this.keyword = keyword;
-                this.method = method;
+            public Set(Expr obj, Token name, Expr value)
+            {
+                this.obj = obj;
+                this.name = name;
+                this.value = value;
             }
+
             public override R accept<R>(Visitor<R> visitor)
             {
                 return visitor.visitSet(this);
             }
         }
+        public class This : Expr
+        {
+            public Token keyword;
 
+            public This(Token keyword)
+            {
+                this.keyword = keyword;
+            }
+
+            public override R accept<R>(Visitor<R> visitor)
+            {
+                return visitor.visitThis(this);
+            }
+        }
+        /*
         public class Super : Expr
         {
             Token keyword,
@@ -179,20 +212,23 @@ namespace Frost{
             }
         }
         */
-        
-        
-    }
-   
-    
-    public interface Visitor<R>{
+        public interface Visitor<R>{
         R visitBinary(Expr.Binary binary);
         R visitGrouping(Expr.Grouping binary);
         R visitLiteral(Expr.Literal binary);
         R visitUnary(Expr.Unary binary);
         R visitVariable(Expr.Variable expr);
-        R visitAssign(Expr.Assign expr);
+        R? visitAssign(Expr.Assign expr);
         R visitLogical(Expr.Logical expr);
         R? visitCall(Expr.Call expr);
+        R visitFunction(Expr.Function expr);
+        R visitGet(Expr.Get expr);
+        R visitSet(Expr.Set expr);
+        R visitThis(Expr.This expr);
+    }
+   
+    
+    
         /*
         
         R visitGet(Get expr);
@@ -204,7 +240,7 @@ namespace Frost{
         */
     }
 
-    class AstPrinter:Visitor<String>
+    class AstPrinter:Expr.Visitor<String>
     {
         public String print(Expr expr)
         {
@@ -259,6 +295,24 @@ namespace Frost{
         public String visitCall(Expr.Call expr)
         {
             return $"(Call {expr.callee}({expr.arguments}) )";
+        }
+
+        public String visitFunction(Expr.Function expr)
+        {
+            return $"";
+        }
+
+        public String visitGet(Expr.Get expr)
+        {
+            return $"(get {expr.obj.ToString()})";
+        }
+        public String visitSet(Expr.Set expr)
+        {
+            return $"(get {expr.name.ToString()})";
+        }
+        public String visitThis(Expr.This expr)
+        {
+            return $"(This {expr.keyword})";
         }
     }
     

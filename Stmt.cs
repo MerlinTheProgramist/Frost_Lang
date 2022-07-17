@@ -13,12 +13,7 @@ namespace Frost
             R visitWhileStmt(While stmt);
             R visitFunctionStmt(Function stmt);
             R visitReturnStmt(Return stmt);
-            /*
             R visitClassStmt(Class stmt);
-            
-            
-           
-            */
         } 
 
         public abstract R accept<R>(Visitor<R> visitor);
@@ -115,13 +110,11 @@ namespace Frost
         public class Function : Stmt
         {
             public Token name;
-            public List<Token> param;
-            public List<Stmt> body;
-            public Function(Token name, List<Token> param, List<Stmt> body)
+            public Expr.Function function;
+            public Function(Token name, Expr.Function function)
             {
                 this.name = name;
-                this.param = param;
-                this.body = body;
+                this.function = function;
             }
 
             public override R accept<R>(Visitor<R> visitor) {
@@ -142,6 +135,25 @@ namespace Frost
             public override R accept<R>(Visitor<R> visitor)
             {
                 return visitor.visitReturnStmt(this);
+            }
+        }
+
+        public class Class : Stmt
+        {
+            public Token name;
+            public Stmt.Class superClass;
+            public List<Stmt.Function> methods;
+
+            public Class(Token name, /*Class superClass,*/ List<Function> methods)
+            {
+                this.name = name;
+                //this.superClass = superClass;
+                this.methods = methods;
+            }
+
+            public override R accept<R>(Visitor<R> visitor)
+            {
+                return visitor.visitClassStmt(this);
             }
         }
 

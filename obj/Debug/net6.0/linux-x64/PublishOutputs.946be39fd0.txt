@@ -1,0 +1,6 @@
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost.dll
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost.deps.json
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost.runtimeconfig.json
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost.dll.config
+/media/merlin/Projects/CHALLANGES/Frost/bin/Debug/net6.0/linux-x64/publish/Frost.pdb

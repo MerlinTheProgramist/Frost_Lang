@@ -8,12 +8,35 @@ namespace Frost
     {
         private class ParseError : Exception { }
 
+        private bool allowExpression;
+        private bool foundExpression = false;
+
         private List<Token> tokens;
         private int current = 0;
 
         public Parser(List<Token> tokens)
         {
             this.tokens = tokens;
+        }
+
+
+        public Object? ParseRepl()
+        {
+            allowExpression = true;
+            List<Stmt?> statements = new List<Stmt?>();
+            while(!isAtEnd())
+            {
+                statements.Add(declaration());
+
+                if(foundExpression)
+                {
+                    Stmt? last = statements.Last();
+                    return (last is not null)?((Stmt.Expression)last).expression : null;    
+                }
+                                           
+                allowExpression = false;
+            }
+            return statements;
         }
 
         public List<Stmt> parse()
@@ -30,10 +53,15 @@ namespace Frost
             return statements;
         }
 
+        
         private Stmt? declaration()
         {
             try{
-                if(match(TokenType.FUN)) return function("function");
+                if(check(TokenType.FUN) && checkNext(TokenType.IDENTIFIER))
+                {
+                    consume(TokenType.FUN, null);
+                    return function("function");
+                }
                 if(match(TokenType.VAR)) return varDeclaration();
 
                 return statement();
@@ -48,12 +76,16 @@ namespace Frost
         /*
         * kind - a string only for error message, types will be function, method, constructor itd
         */
-        private Stmt.Function function(string kind, bool anon = false)
+        private Stmt.Function function(string kind)
         {
-            Token? name = null;
-            if(!anon)
-                name = consume(TokenType.IDENTIFIER, $"Expected {kind} name!");
-            
+            Token name = consume(TokenType.IDENTIFIER, $"Expected {kind} name!");
+
+            return new Stmt.Function(name, functionBody(kind));
+
+        }
+
+        private Expr.Function functionBody(string kind)
+        {
             consume(TokenType.LEFT_PAREN, $"Expected '(' after {kind} name!");
             
             List<Token> parameters = new List<Token>();
@@ -66,14 +98,14 @@ namespace Frost
                 while(match(TokenType.COMMA));
             }
 
-            if(parameters.Count > 255)
-                error(peek(), "Really more than 255 arguments to a function call, are you mad?!");
+            if(parameters.Count > 8)
+                error(peek(), "Really more than 8 arguments to a function call, are you mad?!");
 
-            consume(TokenType.RIGHT_PAREN, "Expected '}' after parameters!");
+            consume(TokenType.RIGHT_PAREN, "Expected ')' after parameters!");
             
             consume(TokenType.LEFT_BRACE, "Expected '{' "+$"before {kind} body!");
             List<Stmt> body = block();
-            return new Stmt.Function(name,parameters,body);
+            return new Expr.Function(parameters,body);
         }
 
         /* Parse variable declaration
@@ -86,10 +118,7 @@ namespace Frost
 
             Stmt? initializer = null;
             if(match(TokenType.EQUAL))
-            {
-                if(check(TokenType.FUN))
-                    initializer = function("anonymous",true);
-                else 
+            { 
                     initializer = new Stmt.Var(name, expression());
             }
 
@@ -100,6 +129,7 @@ namespace Frost
 
         private Stmt statement()
         {
+            if(match(TokenType.CLASS))      return classStatement();
             if(match(TokenType.FOR))        return forStatement();
             if(match(TokenType.PRINT))      return printStatement();
             if(match(TokenType.RETURN))     return returnStatement();
@@ -107,6 +137,21 @@ namespace Frost
             if(match(TokenType.IF))         return ifStatement();
             if(match(TokenType.LEFT_BRACE)) return new Stmt.Block(block());
             return /*printStatement();*/expressionStatement();
+        }
+
+        private Stmt classStatement()
+        {
+            Token name = consume(TokenType.IDENTIFIER, "Expected class name!");
+            consume(TokenType.LEFT_BRACE, "Expected '{' before class body!");
+
+            List<Stmt.Function> methods = new List<Stmt.Function>();
+            while(!check(TokenType.RIGHT_BRACE))
+            {
+                methods.Add(function("method"));
+            }
+
+            consume(TokenType.RIGHT_BRACE, "Expected '}' after class body!");
+            return new Stmt.Class(name,methods);
         }
 
         private Stmt returnStatement()
@@ -141,7 +186,7 @@ namespace Frost
             Expr? increment = null;
             if(!check(TokenType.RIGHT_PAREN))
                 increment = expression();
-            consume(TokenType.SEMICOLON,"Expected ')' adter for clauses.");
+            consume(TokenType.RIGHT_PAREN,"Expected ')' adter for clauses.");
             
             Stmt body = statement();
 
@@ -159,7 +204,8 @@ namespace Frost
                 condition = new Expr.Literal(true);
             body = new Stmt.While(condition, body);
 
-            
+            if(initializer is not null)
+            body = new Stmt.Block(new List<Stmt>(){initializer,body});
 
             return body;
         }
@@ -212,7 +258,11 @@ namespace Frost
         private Stmt expressionStatement()
         {
             Expr expr = expression();
-            consume(TokenType.SEMICOLON, "Expected `;` after an expression.");
+
+            if(allowExpression && isAtEnd())
+                foundExpression=true;
+            else
+                consume(TokenType.SEMICOLON, "Expected `;` after an expression.");
             return new Stmt.Expression(expr);
         }
 
@@ -251,6 +301,11 @@ namespace Frost
                     
                     Token name = ((Expr.Variable)expr).name;
                     return new Expr.Assign(name,value ?? assigment());
+                } 
+                else if(expr is Expr.Get)
+                {
+                    Expr.Get get = (Expr.Get)expr;
+                    return new Expr.Set(get.obj, get.name, assigment());
                 }
 
                 error(equals, "Invalid assigment target!");
@@ -264,7 +319,7 @@ namespace Frost
         {
             Expr expr = and();
 
-            while(match(TokenType.OR) || match(TokenType.XOR))
+            while(match(TokenType.OR, TokenType.XOR))
             {
                 Token operat = previous();
                 Expr right = and();
@@ -384,7 +439,13 @@ namespace Frost
             {
                 if(match(TokenType.LEFT_PAREN))
                     expr =  finishCall(expr);
-                else
+                else if(match(TokenType.DOT))
+                {
+                    Token name = consume(TokenType.IDENTIFIER, 
+                    "Expected property name after '.'!");
+                    expr = new Expr.Get(expr, name);
+                }
+                else 
                     break;
             }
 
@@ -423,6 +484,11 @@ namespace Frost
                 return new Expr.Literal(previous().literal);
             }
 
+            if(match(TokenType.THIS))
+            {
+                return new Expr.This(previous());
+            }
+
             if(match(TokenType.IDENTIFIER))
             {
                 return new Expr.Variable(previous());
@@ -437,8 +503,7 @@ namespace Frost
 
             if(match(TokenType.FUN))
             {
-                return function("anonymous", true);
-
+                return functionBody("anonnymous");
             }
 
             throw error(peek(), "Expected expression.");
@@ -459,11 +524,12 @@ namespace Frost
         }
 
         // find closing bracket
-        private Token consume(TokenType type, String message)
+        private Token consume(TokenType type, String? message)
         {
             if (check(type)) return advance();
 
-            throw error(peek(), message);
+            throw error(peek(), message ?? "");
+            
         }
 
         // if current token is the given type 
@@ -471,6 +537,13 @@ namespace Frost
         {
             if (isAtEnd()) return false;
             return peek().type == type;
+        }
+
+        private bool checkNext(TokenType type)
+        {
+            if(isAtEnd()) return false;
+            if(tokens[current + 1].type == TokenType.EOF) return false;
+            return tokens[current + 1].type == type;
         }
 
         // iterate to next token if exists
